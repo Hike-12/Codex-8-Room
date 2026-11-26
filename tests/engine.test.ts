@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Vector3 } from 'three'
+import { OffAxisCamera } from '../src/engine/OffAxisCamera.ts'
+import { OneEuroFilter } from '../src/engine/OneEuroFilter.ts'
+import { measureEyes } from '../src/engine/HeadTracker.ts'
+
+test('all four glass corners stay fixed across eye positions and aspect ratios', () => {
+  const camera = new OffAxisCamera()
+  for (const aspect of [0.55, 1, 1.8, 2.35]) {
+    for (const eye of [{ x: 0, y: 0, z: 3 }, { x: 0.6, y: -0.45, z: 1.8 }, { x: -1.2, y: 0.5, z: 5 }]) {
+      camera.projectFrom(eye, aspect)
+      for (const x of [-1, 1]) {
+        for (const y of [-1, 1]) {
+          const corner = new Vector3(x * aspect, y, 0)
+          const projected = corner.clone().project(camera)
+          assert.ok(Math.abs(projected.x - x) < 1e-10)
+          assert.ok(Math.abs(projected.y - y) < 1e-10)
+          assert.ok(projected.unproject(camera).distanceTo(corner) < 1e-10)
+        }
+      }
+    }
+  }
+})
+
+test('foreground and background move in opposite directions while glass stays fixed', () => {
+  const camera = new OffAxisCamera()
+  camera.projectFrom({ x: 0.45, y: 0.35, z: 2.7 }, 1.6)
+  const foreground = new Vector3(0, 0, 0.5).project(camera)
+  const background = new Vector3(0, 0, -4).project(camera)
+  assert.ok(foreground.x < 0 && foreground.y < 0)
+  assert.ok(background.x > 0 && background.y > 0)
+})
+
+test('one euro filter rejects small noise and opens up for fast motion', () => {
+  const filter = new OneEuroFilter()
+  assert.equal(filter.filter(0, 0), 0)
+  assert.ok(filter.filter(0.01, 1 / 30) < 0.004)
+  assert.ok(filter.filter(1, 2 / 30) > 0.5)
+  assert.equal(filter.filter(0.4, 1), 0.4)
+  filter.reset()
+  assert.equal(filter.filter(-0.2, 2), -0.2)
+})
+
+test('interpupillary distance estimates inverse depth and mirrors camera x', () => {
+  const eyes = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.5 }))
+  eyes[468] = { x: 0.28, y: 0.45 }
+  eyes[473] = { x: 0.38, y: 0.45 }
+  const far = measureEyes(eyes, 640, 480, 6.3)
+  eyes[468] = { x: 0.23, y: 0.45 }
+  eyes[473] = { x: 0.43, y: 0.45 }
+  const near = measureEyes(eyes, 640, 480, 6.3)
+  assert.ok(far && near && far.x > 0 && far.y > 0)
+  assert.ok(Math.abs(far.z / near.z - 2) < 1e-10)
+})
