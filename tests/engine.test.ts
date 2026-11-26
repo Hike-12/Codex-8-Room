@@ -4,6 +4,7 @@ import { Vector3 } from 'three'
 import { OffAxisCamera } from '../src/engine/OffAxisCamera.ts'
 import { OneEuroFilter } from '../src/engine/OneEuroFilter.ts'
 import { RenderBudget } from '../src/engine/RenderBudget.ts'
+import { EyeStabilizer } from '../src/engine/EyeStabilizer.ts'
 import { measureEyes } from '../src/engine/HeadTracker.ts'
 
 test('all four glass corners stay fixed across eye positions and aspect ratios', () => {
@@ -66,4 +67,26 @@ test('render budget drops on sustained slow frames and recovers after steady hea
   assert.equal(budget.scale, 0.64)
   for (let i = 0; i < 300; i++) budget.sample(1000 / 60)
   assert.equal(budget.scale, 1)
+})
+
+test('a still head holds its pose through landmark noise and a one-frame depth spike', () => {
+  const stabilizer = new EyeStabilizer()
+  const rest = { x: 0, y: 0, z: 3.3 }
+  assert.deepEqual(stabilizer.sample(rest, 0), rest)
+  for (let i = 1; i <= 90; i++) {
+    const sign = i % 2 ? 1 : -1
+    const sample = { x: sign * 0.019, y: sign * 0.016, z: i === 30 ? 4.9 : 3.3 + sign * 0.11 }
+    assert.deepEqual(stabilizer.sample(sample, i / 30), rest)
+  }
+})
+
+test('a sustained lean and slide escape the noise band and settle without overshooting', () => {
+  const stabilizer = new EyeStabilizer()
+  stabilizer.sample({ x: 0, y: 0, z: 3.3 }, 0)
+  let pose = stabilizer.sample({ x: 0.27, y: -0.18, z: 2.7 }, 1 / 30)
+  for (let i = 2; i <= 14; i++) {
+    pose = stabilizer.sample({ x: 0.27, y: -0.18, z: 2.7 }, i / 30)
+    assert.ok(pose.z >= 2.7)
+  }
+  assert.ok(pose.z < 2.89 && pose.x > 0.21 && pose.y < -0.13)
 })

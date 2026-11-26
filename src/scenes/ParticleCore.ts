@@ -76,8 +76,8 @@ export function createParticleCore(): Diorama {
       uniforms.energy.value = energy
       uniforms.eye.value.set(eye.x, eye.y, eye.z)
       uniforms.cursor.value.set(cursor.x, cursor.y)
-      cloud.rotation.y = Math.sin(time * 0.18) * 0.5
-      cloud.rotation.x = -0.19 + Math.sin(time * 0.29) * 0.14
+      cloud.rotation.y = eye.x * 0.28
+      cloud.rotation.x = -0.19 - eye.y * 0.22
       cloud.position.z = 0.14 * boost
     },
   }

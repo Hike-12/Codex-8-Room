@@ -2,7 +2,7 @@ import type { FaceLandmarker } from '@mediapipe/tasks-vision'
 import { MathUtils } from 'three'
 import type { CameraRequest, CameraResponse, Iris } from './CameraProtocol'
 import type { Eye } from './OffAxisCamera'
-import { OneEuroFilter } from './OneEuroFilter'
+import { EyeStabilizer } from './EyeStabilizer'
 
 const VISION = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304'
 const WASM = VISION + '/wasm'
@@ -37,7 +37,7 @@ function measureIrisPair(left: Iris, right: Iris, width: number, height: number,
 
 export class HeadTracker {
   private readonly video = document.createElement('video')
-  private readonly filters = { x: new OneEuroFilter(), y: new OneEuroFilter(), z: new OneEuroFilter(0.65, 0.8) }
+  private readonly stabilizer = new EyeStabilizer()
   private stream: MediaStream | undefined
   private landmarker: FaceLandmarker | undefined
   private worker: Worker | undefined
@@ -101,7 +101,8 @@ export class HeadTracker {
 
   recenter() {
     this.neutral = undefined
-    this.clearSample()
+    this.face = undefined
+    this.stabilizer.reset()
   }
 
   stop(mode: CameraMode = 'off') {
@@ -125,11 +126,6 @@ export class HeadTracker {
     this.lastSeen = -Infinity
     this.recenter()
     this.setMode(mode)
-  }
-
-  private clearSample() {
-    this.face = undefined
-    for (const filter of Object.values(this.filters)) filter.reset()
   }
 
   private readonly onEnded = () => this.stop('unavailable')
@@ -245,11 +241,11 @@ export class HeadTracker {
     const seconds = now / 1000
     this.neutral ??= raw
     const gain = this.calibration.depthGain
-    this.face = {
-      x: this.filters.x.filter(MathUtils.clamp(raw.x - this.neutral.x, -1.35, 1.35), seconds),
-      y: this.filters.y.filter(MathUtils.clamp(raw.y - this.neutral.y, -0.85, 0.85), seconds),
-      z: this.filters.z.filter(MathUtils.clamp(this.neutral.z + (raw.z - this.neutral.z) * gain, 1.45, 5.2), seconds),
-    }
+    this.face = this.stabilizer.sample({
+      x: MathUtils.clamp(raw.x - this.neutral.x, -1.35, 1.35),
+      y: MathUtils.clamp(raw.y - this.neutral.y, -0.85, 0.85),
+      z: MathUtils.clamp(this.neutral.z + (raw.z - this.neutral.z) * gain, 1.45, 5.2),
+    }, seconds)
     this.lastSeen = performance.now()
     this.setMode('live')
   }
@@ -281,7 +277,7 @@ export class HeadTracker {
 
   private checkForLostFace(now: number) {
     if (now - this.lastSeen <= 620) return
-    if (this.face) this.clearSample()
+    // Keep the last eye pose while the camera is still on, including through blinks.
     this.setMode('searching')
   }
 }

@@ -310,7 +310,7 @@ export function App() {
       </div>
 
       <footer className="hints">
-        <p>{mode === 'live' ? 'Move your head to look around' : <>
+        <p>{mode === 'live' ? 'Move your head to look around' : cameraOn ? 'Keep your face in view' : <>
           <span className="pointer-hint">Move to look / scroll to lean</span>
           <span className="touch-hint">Drag to look / pinch out to lean</span>
         </>}</p>

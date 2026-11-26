@@ -9,6 +9,7 @@ import { disposeObject, PARTICLE_INDEX } from '../scenes/scene'
 import type { Diorama, DioramaIndex, Frame } from '../scenes/scene'
 import { HeadTracker } from './HeadTracker'
 import type { Calibration, CameraMode } from './HeadTracker'
+import { followOutsideBand } from './EyeStabilizer'
 import { OffAxisCamera, REST_EYE } from './OffAxisCamera'
 import type { Eye } from './OffAxisCamera'
 import { RenderBudget } from './RenderBudget'
@@ -110,7 +111,6 @@ export class WindowEngine {
     this.host.addEventListener('pointermove', this.onPointer)
     this.host.addEventListener('pointerup', this.onTouchEnd)
     this.host.addEventListener('pointercancel', this.onTouchEnd)
-    this.host.addEventListener('pointerleave', this.onLeave)
     this.host.addEventListener('wheel', this.onWheel, { passive: true })
     this.frameId = requestAnimationFrame(this.render)
   }
@@ -205,7 +205,6 @@ export class WindowEngine {
     this.host.removeEventListener('pointermove', this.onPointer)
     this.host.removeEventListener('pointerup', this.onTouchEnd)
     this.host.removeEventListener('pointercancel', this.onTouchEnd)
-    this.host.removeEventListener('pointerleave', this.onLeave)
     this.host.removeEventListener('wheel', this.onWheel)
     window.removeEventListener('deviceorientation', this.onOrientation)
     this.tracker.stop()
@@ -245,7 +244,6 @@ export class WindowEngine {
   private readonly onTouchEnd = (event: PointerEvent) => {
     if (!this.touches.delete(event.pointerId)) return
     this.pinchSpan = undefined
-    if (!this.touches.size) this.pointer.set(0, 0)
   }
 
   private readonly onPointer = (event: PointerEvent) => {
@@ -260,9 +258,10 @@ export class WindowEngine {
         const second = points.next().value
         if (first && second) {
           const span = first.distanceTo(second)
-          const change = span - (this.pinchSpan ?? span)
+          const previous = this.pinchSpan ?? span
+          this.pinchSpan = followOutsideBand(span, previous, 3)
+          const change = this.pinchSpan - previous
           this.wheelDepth = T.MathUtils.clamp(this.wheelDepth - change / Math.min(bounds.width, bounds.height) * 3.4, 1.55, 5.2)
-          this.pinchSpan = span
           clientX = (first.x + second.x) / 2
           clientY = (first.y + second.y) / 2
         }
@@ -271,12 +270,12 @@ export class WindowEngine {
     this.pointer.set((clientX - bounds.left) / bounds.width * 2 - 1, 1 - (clientY - bounds.top) / bounds.height * 2)
   }
 
-  private readonly onLeave = () => {
-    if (!this.touches.size) this.pointer.set(0, 0)
-  }
-
   private readonly onWheel = (event: WheelEvent) => {
-    this.wheelDepth = T.MathUtils.clamp(this.wheelDepth + Math.sign(event.deltaY) * 0.17, 1.55, 5.2)
+    const { deltaX, deltaY, deltaMode } = event
+    const pixels = deltaY * (deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : deltaMode === WheelEvent.DOM_DELTA_PAGE ? this.bounds.height : 1)
+    if (Math.abs(pixels) < 2 || Math.abs(deltaX) > Math.abs(deltaY)) return
+    const step = T.MathUtils.clamp(pixels / 620, -0.34, 0.34)
+    this.wheelDepth = T.MathUtils.clamp(this.wheelDepth + step, 1.55, 5.2)
   }
 
   private readonly onOrientation = ({ beta, gamma }: DeviceOrientationEvent) => {
@@ -285,7 +284,12 @@ export class WindowEngine {
     const x = T.MathUtils.clamp((gamma - this.orientationOrigin.gamma) / 27, -1, 1)
     const y = T.MathUtils.clamp((this.orientationOrigin.beta - beta) / 30, -1, 1)
     const angle = -(screen.orientation?.angle ?? 0) * Math.PI / 180
-    this.tilt.set(x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle))
+    const horizontal = x * Math.cos(angle) - y * Math.sin(angle)
+    const vertical = x * Math.sin(angle) + y * Math.cos(angle)
+    this.tilt.set(
+      followOutsideBand(horizontal, this.tilt.x, 0.04),
+      followOutsideBand(vertical, this.tilt.y, 0.04),
+    )
   }
 
   private readonly render = (now: number) => {
@@ -325,7 +329,7 @@ export class WindowEngine {
     }
     if (this.model) {
       this.model.position.z = 0.13 * this.frame.boost
-      this.model.rotation.y = Math.sin(this.time * 0.32) * 0.22
+      this.model.rotation.y = this.eye.x * 0.22
     }
     this.audio.update(this.eye, dt)
     this.onFrame(this.eye)
