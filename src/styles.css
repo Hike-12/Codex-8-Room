@@ -210,7 +210,10 @@ button:focus-visible, input:focus-visible { outline: 1px solid #cfeeff; outline-
   .brand-mark { width: 25px; height: 25px; }
   .brand h1 { font-size: 10px; }
   .icon-control { width: 28px; }
-  .scene-button { padding-inline: 5px; }
+  .dock { gap: 2px; }
+  .scene-button { gap: 3px; padding-inline: 4px; min-width: 36px; }
+  .tool-button { gap: 3px; padding-inline: 3px; }
+  .hints p:last-child { display: none; }
 }
 @media (max-height: 550px) {
   .exhibit { bottom: 95px; }
