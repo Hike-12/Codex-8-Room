@@ -5,11 +5,11 @@ const DEPTH = 9
 
 export function createLightBox() {
   const room = new T.Group()
-  const side = new T.MeshStandardMaterial({ color: '#302822', roughness: 0.89, metalness: 0.12 })
-  const floor = new T.MeshStandardMaterial({ color: '#382e25', roughness: 0.74, metalness: 0.26 })
-  const ceiling = metal('#211a17', 0.16, 0.92)
-  const bevel = metal('#39302a', 0.45, 0.53)
-  const black = metal('#14100f', 0.22, 0.91)
+  const side = stone('#252321', 0.93, 0.07)
+  const floor = stone('#2b2926', 0.85, 0.15)
+  const ceiling = stone('#201e1d', 0.94, 0.08)
+  const bevel = metal('#252323', 0.32, 0.7)
+  const black = stone('#161516', 0.96, 0.06)
   const grid = new T.LineBasicMaterial({ color: '#aa8667', transparent: true, opacity: 0.24 })
   const hairline = new T.LineBasicMaterial({ color: '#c49c7b', transparent: true, opacity: 0.36 })
   const slit = new T.MeshBasicMaterial({ color: '#a98261', toneMapped: false })
@@ -58,10 +58,43 @@ export function createLightBox() {
     }
   }
 
+  box(room, bevel, [0.79, 1.03, 0.045], [0, -0.04, -8.88])
+  box(room, black, [0.744, 0.974, 0.05], [0, -0.04, -8.855])
+  for (const sign of [-1, 1]) {
+    box(room, litSlit, [0.005, 0.77, 0.005], [sign * 0.369, -0.04, -8.82])
+  }
+  const contact = new T.Mesh(new T.PlaneGeometry(1.99, 5.4), new T.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: 'varying vec2 vUv; void main(){vec2 p=(vUv-.5)*2.; float falloff=exp(-dot(p,p)*3.8)*(1.-smoothstep(.65,1.,length(p))); gl_FragColor=vec4(.019,.015,.013,falloff*.56);}',
+  }))
+  contact.rotation.x = -Math.PI / 2
+  contact.position.set(0, -0.994, -1.95)
+  room.add(contact)
+
   function line(material: T.LineBasicMaterial, positions: number[]) {
     const geometry = new T.BufferGeometry()
     geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
     room.add(new T.LineSegments(geometry, material))
   }
   return room
+}
+
+function stone(color: string, roughness: number, metalness: number) {
+  const material = new T.MeshStandardMaterial({ color, roughness, metalness })
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vStone;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStone = position;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vStone;')
+      .replace('#include <color_fragment>', '#include <color_fragment>' + /* glsl */ `
+        vec3 p = vStone;
+        float grain = fract(sin(dot(floor(p*310.), vec3(13.13,97.1,37.9)))*43758.54);
+        float band = sin(p.y*138. + p.x*121. + 1.4*sin(p.z*57.));
+        float sweep = .92 + .08*sin(p.z*2.4 + p.y*1.45 + p.x*1.1);
+        diffuseColor.rgb *= sweep * (.94 + grain*.095 + band*.023);
+      `)
+  }
+  return material
 }
