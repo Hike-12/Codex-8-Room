@@ -1,0 +1,30 @@
+# Depth Window
+
+Day 08 of 30 Days, 30 Projects. A desktop monitor becomes the glass of a diorama. Move your head and look around objects through it. Use the pointer and scroll wheel to try it without camera permission.
+
+## Run
+
+```sh
+npm ci
+npm run dev
+npm test
+npx tsc --noEmit
+npm run build
+```
+
+Import the repository in Vercel with the Vite preset. The build output is `dist`. On a phone or another machine, use HTTPS for the webcam and motion permissions.
+
+## Controls
+
+- **Camera button** enables local face tracking. Start centered and press **R** to recalibrate. The sliders adjust interpupillary distance and depth gain.
+- **Pointer** looks around. **Scroll** simulates leaning in and out. **Enable tilt** in Calibration unlocks orientation on supported phones.
+- **1–4** changes exhibits. The depth button shifts foreground objects farther out of the glass.
+- Drop a self-contained, uncompressed **.glb** anywhere, or open one in the particle exhibit. Models are sized and centered locally.
+- **H** hides the HUD. The **5s** button downloads a silent WebM of the 3D canvas where WebM recording is supported.
+- Sound starts muted. The audio button enables a spatial drone synthesized in the browser.
+
+## How it works
+
+The glass is a fixed plane at `z = 0`. [Kooima’s generalized perspective projection](https://csc.lsu.edu/~kooima/pdfs/gen-perspective.pdf) constructs the frustum from the viewer’s eye and the screen corners. The room sits behind that plane and selected objects overlap it from in front. Pointer, tilt, and camera all update the same camera.
+
+The webcam path downloads MediaPipe’s WASM and face model, then processes frames locally. Depth is estimated from iris spacing with the IPD setting, an assumed 60° horizontal webcam field of view, and a 32 cm reference display height. Recenter establishes the lateral origin. The result is an approximation, so gain and recalibration matter more than the coordinate readout on a particular display.
