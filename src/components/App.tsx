@@ -237,7 +237,7 @@ export function App() {
             <path d="M4 4h28v28H4zM11 11h14v14H11zM4 4l7 7m21-7-7 7M4 32l7-7m21 7-7-7" stroke="currentColor" strokeWidth="1.1" />
             <circle cx="18" cy="18" r="1.6" fill="currentColor" />
           </svg></span>
-          <div><h1>DEPTH <span>//</span> WINDOW</h1><p>Day 08 <span>·</span> 30 Days, 30 Projects</p></div>
+          <h1>DEPTH <span>//</span> WINDOW</h1>
         </div>
         <div className="top-controls">
           <button type="button" className={mode === 'live' ? 'camera-button glass live' : 'camera-button glass'}
@@ -260,7 +260,7 @@ export function App() {
         onMotion={() => void enableMotion()} onReset={recenter} onClose={closeCalibration} />}
 
       <section key={active} className="exhibit" aria-label="Current diorama">
-        <p className="exhibit-index"><span className="exhibit-number">{exhibit.number} / 04</span><span className="exhibit-dash" />{exhibit.type}</p>
+        <p className="exhibit-index"><span className="exhibit-dash" />{exhibit.type}</p>
         <h2>{exhibit.title}</h2>
         <p className="exhibit-description">{model ?? exhibit.description}</p>
         {active === 3 && <div className="model-actions">
@@ -296,7 +296,10 @@ export function App() {
       </div>
 
       <footer className="hints">
-        <p><Icon name="mouse" size={16} /><span>Move to look <b>·</b> Scroll to lean</span></p>
+        <p>{mode === 'live' ? 'Move your head to look around' : <>
+          <span className="pointer-hint">Move to look / scroll to lean</span>
+          <span className="touch-hint">Drag to look / pinch out to lean</span>
+        </>}</p>
         <p><kbd>1–4</kbd> Dioramas <kbd>R</kbd> Recenter <kbd>H</kbd> Hide</p>
       </footer>
     </div>

@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { App } from './components/App'
+import '@fontsource-variable/space-grotesk'
 import './styles.css'
 
 const root = document.getElementById('root')
