@@ -1,9 +1,11 @@
 import type { FaceLandmarker } from '@mediapipe/tasks-vision'
 import { MathUtils } from 'three'
+import type { CameraRequest, CameraResponse, Iris } from './CameraProtocol'
 import type { Eye } from './OffAxisCamera'
 import { OneEuroFilter } from './OneEuroFilter'
 
-const WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/wasm'
+const VISION = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304'
+const WASM = VISION + '/wasm'
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
 const SCREEN_HEIGHT_CM = 32
 
@@ -13,15 +15,14 @@ export interface Calibration {
   depthGain: number
 }
 
-interface Landmark {
-  x: number
-  y: number
-}
-
-export function measureEyes(landmarks: readonly Landmark[], width: number, height: number, ipd: number): Eye | undefined {
+export function measureEyes(landmarks: readonly Iris[], width: number, height: number, ipd: number): Eye | undefined {
   const left = landmarks[468]
   const right = landmarks[473]
-  if (!left || !right || width <= 0 || height <= 0) return
+  if (left && right) return measureIrisPair(left, right, width, height, ipd)
+}
+
+function measureIrisPair(left: Iris, right: Iris, width: number, height: number, ipd: number): Eye | undefined {
+  if (width <= 0 || height <= 0) return
   const separation = Math.hypot((left.x - right.x) * width, (left.y - right.y) * height)
   if (separation < 6) return
   const focalLength = width / (2 * Math.tan(Math.PI / 6))
@@ -39,6 +40,9 @@ export class HeadTracker {
   private readonly filters = { x: new OneEuroFilter(), y: new OneEuroFilter(), z: new OneEuroFilter(0.65, 0.8) }
   private stream: MediaStream | undefined
   private landmarker: FaceLandmarker | undefined
+  private worker: Worker | undefined
+  private cancelWorkerStart: (() => void) | undefined
+  private frameInFlight = false
   private frame = 0
   private generation = 0
   private previousFrame = -1
@@ -83,27 +87,13 @@ export class HeadTracker {
       await this.video.play()
       if (generation !== this.generation) return
 
-      const { FaceLandmarker, FilesetResolver } = await import('@mediapipe/tasks-vision')
+      const ready = await this.startWorker(generation)
       if (generation !== this.generation) return
-      const files = await FilesetResolver.forVisionTasks(WASM)
-      if (generation !== this.generation) return
-      const options = { baseOptions: { modelAssetPath: MODEL }, runningMode: 'VIDEO', numFaces: 1 } as const
-      let landmarker: FaceLandmarker
-      try {
-        landmarker = await FaceLandmarker.createFromOptions(files, {
-          ...options, baseOptions: { ...options.baseOptions, delegate: 'GPU' },
-        })
-      } catch {
-        if (generation !== this.generation) return
-        landmarker = await FaceLandmarker.createFromOptions(files, options)
-      }
-      if (generation !== this.generation) {
-        landmarker.close()
+      if (!ready) {
+        await this.startInline(generation)
         return
       }
-      this.landmarker = landmarker
-      this.setMode('searching')
-      this.frame = requestAnimationFrame(this.sample)
+      this.beginSampling()
     } catch {
       if (generation === this.generation) this.stop('unavailable')
     }
@@ -117,6 +107,10 @@ export class HeadTracker {
   stop(mode: CameraMode = 'off') {
     this.generation++
     cancelAnimationFrame(this.frame)
+    this.cancelWorkerStart?.()
+    this.worker?.terminate()
+    this.worker = undefined
+    this.frameInFlight = false
     for (const track of this.stream?.getTracks() ?? []) {
       track.removeEventListener('ended', this.onEnded)
       track.stop()
@@ -146,36 +140,148 @@ export class HeadTracker {
     this.onMode(mode)
   }
 
-  private readonly sample = (now: number) => {
-    if (!this.landmarker) return
-    if (this.video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
-        this.video.currentTime !== this.previousFrame && now - this.lastSample >= 1000 / 32) {
-      this.previousFrame = this.video.currentTime
-      this.lastSample = now
+  private startWorker(generation: number) {
+    if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') return Promise.resolve(false)
+    return new Promise<boolean>(resolve => {
+      let worker: Worker
       try {
-        const landmarks = this.landmarker.detectForVideo(this.video, now).faceLandmarks[0]
-        const raw = landmarks && measureEyes(landmarks, this.video.videoWidth, this.video.videoHeight, this.calibration.ipd)
-        if (raw) {
-          const seconds = now / 1000
-          this.neutral ??= raw
-          const gain = this.calibration.depthGain
-          this.face = {
-            x: this.filters.x.filter(MathUtils.clamp(raw.x - this.neutral.x, -1.35, 1.35), seconds),
-            y: this.filters.y.filter(MathUtils.clamp(raw.y - this.neutral.y, -0.85, 0.85), seconds),
-            z: this.filters.z.filter(MathUtils.clamp(this.neutral.z + (raw.z - this.neutral.z) * gain, 1.45, 5.2), seconds),
-          }
-          this.lastSeen = now
-          this.setMode('live')
-        }
+        worker = new Worker(new URL('./camera.worker.ts', import.meta.url))
       } catch {
-        this.stop('unavailable')
+        resolve(false)
         return
       }
+      this.worker = worker
+      const finish = (ready: boolean) => {
+        if (this.worker !== worker) return
+        window.clearTimeout(timeout)
+        this.cancelWorkerStart = undefined
+        if (!ready) {
+          worker.terminate()
+          this.worker = undefined
+        }
+        resolve(ready)
+      }
+      const timeout = window.setTimeout(() => finish(false), 36000)
+      this.cancelWorkerStart = () => finish(false)
+      worker.onerror = () => finish(false)
+      worker.onmessage = (event: MessageEvent<CameraResponse>) => {
+        if (event.data.kind !== 'ready') {
+          finish(false)
+          return
+        }
+        finish(true)
+        worker.onerror = () => this.fallBackToInline(generation)
+        worker.onmessage = this.onWorkerSample
+      }
+      const request: CameraRequest = { kind: 'start', bundle: VISION + '/vision_bundle.mjs', wasm: WASM, model: MODEL }
+      worker.postMessage(request)
+    })
+  }
+
+  private async startInline(generation: number) {
+    const { FaceLandmarker, FilesetResolver } = await import('@mediapipe/tasks-vision')
+    if (generation !== this.generation) return
+    const files = await FilesetResolver.forVisionTasks(WASM)
+    if (generation !== this.generation) return
+    const options = { baseOptions: { modelAssetPath: MODEL }, runningMode: 'VIDEO', numFaces: 1 } as const
+    const landmarker = await FaceLandmarker.createFromOptions(files, {
+      ...options, baseOptions: { ...options.baseOptions, delegate: 'GPU' },
+    }).catch(() => FaceLandmarker.createFromOptions(files, options))
+    if (generation !== this.generation) {
+      landmarker.close()
+      return
     }
-    if (now - this.lastSeen > 400) {
-      if (this.face) this.clearSample()
-      this.setMode('searching')
-    }
+    this.landmarker = landmarker
+    this.beginSampling()
+  }
+
+  private beginSampling() {
+    this.setMode('searching')
     this.frame = requestAnimationFrame(this.sample)
+  }
+
+  private fallBackToInline(generation: number) {
+    if (!this.worker || generation !== this.generation) return
+    cancelAnimationFrame(this.frame)
+    this.worker.terminate()
+    this.worker = undefined
+    this.frameInFlight = false
+    void this.startInline(generation).catch(() => {
+      if (generation === this.generation) this.stop('unavailable')
+    })
+  }
+
+  private readonly onWorkerSample = ({ data }: MessageEvent<CameraResponse>) => {
+    this.frameInFlight = false
+    if (data.kind === 'error') this.fallBackToInline(this.generation)
+    if (data.kind !== 'frame') return
+    const raw = data.irises && measureIrisPair(...data.irises, data.width, data.height, this.calibration.ipd)
+    if (raw) this.acceptSample(raw, data.now)
+    else this.checkForLostFace(performance.now())
+  }
+
+  private sendWorkerFrame(worker: Worker, now: number) {
+    this.frameInFlight = true
+    const width = Math.min(this.video.videoWidth, 384)
+    const height = Math.max(1, Math.round(this.video.videoHeight * width / this.video.videoWidth))
+    void createImageBitmap(this.video, { resizeWidth: width, resizeHeight: height, resizeQuality: 'low' }).then(image => {
+      if (this.worker !== worker) {
+        image.close()
+        return
+      }
+      const request: CameraRequest = { kind: 'frame', image, now }
+      try {
+        worker.postMessage(request, [image])
+      } catch (error) {
+        image.close()
+        throw error
+      }
+    }).catch(() => {
+      if (this.worker === worker) this.fallBackToInline(this.generation)
+    })
+  }
+
+  private acceptSample(raw: Eye, now: number) {
+    const seconds = now / 1000
+    this.neutral ??= raw
+    const gain = this.calibration.depthGain
+    this.face = {
+      x: this.filters.x.filter(MathUtils.clamp(raw.x - this.neutral.x, -1.35, 1.35), seconds),
+      y: this.filters.y.filter(MathUtils.clamp(raw.y - this.neutral.y, -0.85, 0.85), seconds),
+      z: this.filters.z.filter(MathUtils.clamp(this.neutral.z + (raw.z - this.neutral.z) * gain, 1.45, 5.2), seconds),
+    }
+    this.lastSeen = performance.now()
+    this.setMode('live')
+  }
+
+  private readonly sample = (now: number) => {
+    const worker = this.worker
+    const landmarker = this.landmarker
+    if (!worker && !landmarker) return
+    const interval = worker ? 1000 / 32 : 1000 / 21
+    if (!this.frameInFlight && this.video.videoWidth && this.video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+        this.video.currentTime !== this.previousFrame && now - this.lastSample >= interval) {
+      this.previousFrame = this.video.currentTime
+      this.lastSample = now
+      if (worker) this.sendWorkerFrame(worker, now)
+      else if (landmarker) {
+        try {
+          const landmarks = landmarker.detectForVideo(this.video, now).faceLandmarks[0]
+          const raw = landmarks && measureEyes(landmarks, this.video.videoWidth, this.video.videoHeight, this.calibration.ipd)
+          if (raw) this.acceptSample(raw, now)
+        } catch {
+          this.stop('unavailable')
+          return
+        }
+      }
+    }
+    if (!worker || !this.frameInFlight) this.checkForLostFace(now)
+    this.frame = requestAnimationFrame(this.sample)
+  }
+
+  private checkForLostFace(now: number) {
+    if (now - this.lastSeen <= 620) return
+    if (this.face) this.clearSample()
+    this.setMode('searching')
   }
 }
