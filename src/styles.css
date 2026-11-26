@@ -69,6 +69,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid #f4c697; outline-
 .icon-control { width: 38px; height: 35px; border: 0; border-radius: 6px; background: transparent; color: #d4c6b8; }
 .icon-control:hover, .icon-control[aria-pressed=true], .icon-control[aria-expanded=true] { color: #ffdcbb; background: #382a20; }
 .camera-button { height: 41px; padding: 0 12px; border-radius: 9px; font: 10px var(--mono); text-transform: uppercase; letter-spacing: .04em; gap: 9px; }
+.mode-short { display: none; }
 .camera-button:hover { border-color: #aa7759; background: #2e231c; }
 .camera-button > svg { color: #c4ab96; }
 .status-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: #ca986d; box-shadow: 0 0 11px #d6a0756b; }
@@ -184,6 +185,7 @@ button:focus-visible, input:focus-visible { outline: 1px solid #f4c697; outline-
   .icon-control svg { width: 15px; }
   .camera-button { padding: 0 6px; height: 37px; gap: 5px; }
   .mode-label { display: none; }
+  .mode-short { display: inline; }
   .glass-outline { inset: 8px; }
   .calibration { top: max(67px, calc(env(safe-area-inset-top) + 44px)); right: 18px; }
   .exhibit { max-width: 67vw; left: 24px; bottom: 108px; }
@@ -200,6 +202,14 @@ button:focus-visible, input:focus-visible { outline: 1px solid #f4c697; outline-
   .hints p { font-size: 8px; gap: 4px; }
   .hints kbd { font-size: 8px; }
   .notice { bottom: max(100px, calc(env(safe-area-inset-bottom) + 93px)); }
+}
+@media (max-width: 370px) {
+  .topbar { inset-inline: 13px; }
+  .mode-short { display: none; }
+  .brand-mark { width: 25px; height: 25px; }
+  .brand h1 { font-size: 10px; }
+  .icon-control { width: 28px; }
+  .scene-button { padding-inline: 5px; }
 }
 @media (max-height: 550px) {
   .exhibit { bottom: 95px; }

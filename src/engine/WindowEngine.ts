@@ -43,7 +43,7 @@ export class WindowEngine {
   private readonly stage = new T.Group()
   private readonly environment: T.WebGLRenderTarget
   private readonly resizeObserver: ResizeObserver
-  private readonly frame: Frame = { delta: 0, time: 0, eye: this.eye, cursor: this.cursor, boost: 1 }
+  private readonly frame: Frame = { time: 0, eye: this.eye, cursor: this.cursor, boost: 1 }
   private exhibit: Diorama | undefined
   private model: T.Group | undefined
   private index: DioramaIndex | undefined
@@ -67,7 +67,7 @@ export class WindowEngine {
     this.canvas.setAttribute('aria-label', 'Interactive head-tracked three-dimensional diorama')
     this.canvas.setAttribute('role', 'img')
     this.host.append(this.canvas)
-    this.renderer.setClearColor('#171310')
+    this.renderer.setClearColor('#151414')
     this.renderer.toneMapping = T.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.08
     this.renderer.shadowMap.enabled = true
@@ -76,21 +76,25 @@ export class WindowEngine {
 
     const studio = new RoomEnvironment()
     const pmrem = new T.PMREMGenerator(this.renderer)
-    this.environment = pmrem.fromScene(studio, 0.05)
+    this.environment = pmrem.fromScene(studio, 0.025)
     studio.dispose()
     pmrem.dispose()
     this.scene.environment = this.environment.texture
-    this.scene.environmentIntensity = 0.48
-    this.scene.fog = new T.FogExp2('#15110f', 0.103)
+    this.scene.environmentIntensity = 0.37
+    this.scene.fog = new T.FogExp2('#151414', 0.118)
     this.key.position.set(-1.2, 1.8, 2.4)
     const rim = new T.DirectionalLight('#f7a764', 1.8)
     rim.position.set(1.3, -0.4, -2)
-    const well = new T.PointLight('#bda18a', 8.6, 16, 2)
+    const well = new T.PointLight('#c1bbaf', 5.9, 16, 2)
     well.position.set(-0.75, 0.72, -3.4)
-    const nearFill = new T.PointLight('#ffc794', 8, 10, 2)
+    const nearFill = new T.PointLight('#ccc3b6', 5.4, 10, 2)
     nearFill.position.set(-1.3, 0.82, 0.92)
     this.scene.add(this.fill, this.key, rim, well, nearFill, this.room, this.stage)
     this.tracker = new HeadTracker(this.calibration, onCamera)
+    if (typeof DeviceOrientationEvent !== 'undefined') {
+      const orientation: OrientationPermission = DeviceOrientationEvent
+      if (!orientation.requestPermission && matchMedia('(pointer: coarse)').matches) this.subscribeToOrientation()
+    }
     this.select(0)
     this.resizeObserver = new ResizeObserver(this.resize)
     this.resizeObserver.observe(this.host)
@@ -117,20 +121,12 @@ export class WindowEngine {
     if (!file.name.toLowerCase().endsWith('.glb')) throw new Error('Choose a .glb file.')
     this.select(3)
     const generation = ++this.generation
-    const [{ GLTFLoader }, buffer] = await Promise.all([
-      import('three/addons/loaders/GLTFLoader.js'),
+    const [{ loadGLB }, buffer] = await Promise.all([
+      import('./loadGLB'),
       file.arrayBuffer(),
     ])
     if (generation !== this.generation) return false
-    if (buffer.byteLength < 12 || new DataView(buffer).getUint32(0, true) !== 0x46546c67) {
-      throw new Error('The file is not a valid binary glTF.')
-    }
-    const manager = new T.LoadingManager()
-    manager.setURLModifier(url => {
-      if (/^(blob:|data:)/.test(url)) return url
-      throw new Error('GLB resources must be embedded in the file.')
-    })
-    const { scene } = await new GLTFLoader(manager).parseAsync(buffer, '')
+    const scene = await loadGLB(buffer)
     if (generation !== this.generation) {
       disposeObject(scene)
       return false
@@ -170,14 +166,22 @@ export class WindowEngine {
     this.tracker.recenter()
   }
 
+  get motionEnabled() {
+    return this.orientationActive
+  }
+
   async enableMotion() {
     if (typeof DeviceOrientationEvent === 'undefined') return false
     const orientation: OrientationPermission = DeviceOrientationEvent
     if (orientation.requestPermission && await orientation.requestPermission() !== 'granted') return false
     if (this.disposed) return false
+    this.subscribeToOrientation()
+    return true
+  }
+
+  private subscribeToOrientation() {
     this.orientationActive = true
     window.addEventListener('deviceorientation', this.onOrientation)
-    return true
   }
 
   dispose() {
@@ -240,13 +244,13 @@ export class WindowEngine {
     const x = tracked?.x ?? (this.pointer.x + this.tilt.x) * Math.min(0.9, this.aspect * 0.69)
     const y = tracked?.y ?? (this.pointer.y + this.tilt.y) * 0.59
     const z = tracked?.z ?? this.wheelDepth
-    this.eye.x += (T.MathUtils.clamp(x, -1.4, 1.4) - this.eye.x) * response
-    this.eye.y += (T.MathUtils.clamp(y, -0.92, 0.92) - this.eye.y) * response
-    this.eye.z += (z - this.eye.z) * response
+    const eyeResponse = tracked ? 1 - Math.exp(-dt * 28) : response
+    this.eye.x += (T.MathUtils.clamp(x, -1.4, 1.4) - this.eye.x) * eyeResponse
+    this.eye.y += (T.MathUtils.clamp(y, -0.92, 0.92) - this.eye.y) * eyeResponse
+    this.eye.z += (z - this.eye.z) * eyeResponse
     this.camera.projectFrom(this.eye, this.aspect)
 
     this.frame.time = this.time
-    this.frame.delta = dt
     this.frame.boost += ((this.boost ? 1.6 : 1) - this.frame.boost) * response
     if (this.exhibit) {
       this.exhibit.group.visible = !this.model
@@ -259,6 +263,7 @@ export class WindowEngine {
     this.audio.update(this.eye, dt)
     this.onFrame(this.eye)
     this.renderer.render(this.scene, this.camera)
+    this.recorder.captureFrame()
     this.frameId = requestAnimationFrame(this.render)
   }
 }

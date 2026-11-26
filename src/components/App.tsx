@@ -25,7 +25,6 @@ export function App() {
   const dragDepth = useRef(0)
   const fileGeneration = useRef(0)
   const calibrationButton = useRef<HTMLButtonElement>(null)
-  const restoreButton = useRef<HTMLButtonElement>(null)
   const [active, setActive] = useState<DioramaIndex>(0)
   const [mode, setMode] = useState<CameraMode>('off')
   const [settings, setSettings] = useState<Settings>({ ipd: 6.3, depthGain: 1 })
@@ -63,6 +62,7 @@ export function App() {
     }
     engine.current = windowEngine
     setCanRecord(windowEngine.recorder.available)
+    setMotion(windowEngine.motionEnabled)
     return () => {
       engine.current = null
       windowEngine.dispose()
@@ -90,10 +90,6 @@ export function App() {
     setCalibration(false)
     setHidden(value => !value)
   }, [])
-
-  useEffect(() => {
-    if (hidden) restoreButton.current?.focus()
-  }, [hidden])
 
   const closeCalibration = useCallback(() => {
     setCalibration(false)
@@ -247,7 +243,7 @@ export function App() {
           <button type="button" className={mode === 'live' ? 'camera-button glass live' : 'camera-button glass'}
             onClick={toggleCamera} aria-pressed={cameraOn} aria-label={cameraOn ? 'Disable webcam tracking' : 'Enable webcam tracking'}
             title={cameraOn ? 'Disable webcam tracking' : 'Enable webcam tracking'}>
-            <span className="status-dot" /><span className="mode-label">{statusText[mode]}</span><Icon name="camera" size={15} />
+            <span className="status-dot" /><span className="mode-label">{statusText[mode]}</span><span className="mode-short">{mode === 'live' ? 'Live' : cameraOn ? 'Wait' : 'Cursor'}</span><Icon name="camera" size={15} />
           </button>
           <div className="controls-group glass">
             <button className="icon-control" type="button" onClick={() => void toggleAudio()} aria-label={audio ? 'Mute audio' : 'Enable audio'}
@@ -304,7 +300,7 @@ export function App() {
         <p><kbd>1–4</kbd> Dioramas <kbd>R</kbd> Recenter <kbd>H</kbd> Hide</p>
       </footer>
     </div>
-    <button ref={restoreButton} type="button" className="restore-hud" hidden={!hidden}
+    <button type="button" className="restore-hud" hidden={!hidden}
       aria-label="Show HUD" title="Show HUD (H)" onClick={() => setHidden(false)}><Icon name="expand" /></button>
     <input ref={fileInput} type="file" accept=".glb,model/gltf-binary" hidden onChange={event => {
       void loadModel(event.currentTarget.files?.[0])

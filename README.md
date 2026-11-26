@@ -19,7 +19,7 @@ Import the repository in Vercel with the Vite preset. The build output is `dist`
 - **Camera button** enables local face tracking. Start centered and press **R** to recalibrate. The sliders adjust interpupillary distance and depth gain.
 - **Pointer** looks around. **Scroll** simulates leaning in and out. **Enable tilt** in Calibration unlocks orientation on supported phones.
 - **1–4** changes exhibits. The depth button shifts foreground objects farther out of the glass.
-- Drop a self-contained, uncompressed **.glb** anywhere, or open one in the particle exhibit. Models are sized and centered locally.
+- Drop a self-contained **.glb** anywhere, or open one in the particle exhibit. Models are sized and centered locally. Draco and Meshopt geometry compression are supported. Embedded textures use native browser image formats.
 - **H** hides the HUD. The **5s** button downloads a silent WebM of the 3D canvas where WebM recording is supported.
 - Sound starts muted. The audio button enables a spatial drone synthesized in the browser.
 
