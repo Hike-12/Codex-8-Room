@@ -3,6 +3,7 @@ import test from 'node:test'
 import { Vector3 } from 'three'
 import { OffAxisCamera } from '../src/engine/OffAxisCamera.ts'
 import { OneEuroFilter } from '../src/engine/OneEuroFilter.ts'
+import { RenderBudget } from '../src/engine/RenderBudget.ts'
 import { measureEyes } from '../src/engine/HeadTracker.ts'
 
 test('all four glass corners stay fixed across eye positions and aspect ratios', () => {
@@ -52,4 +53,17 @@ test('interpupillary distance estimates inverse depth and mirrors camera x', () 
   const near = measureEyes(eyes, 640, 480, 6.3)
   assert.ok(far && near && far.x > 0 && far.y > 0)
   assert.ok(Math.abs(far.z / near.z - 2) < 1e-10)
+})
+
+test('render budget drops on sustained slow frames and recovers after steady headroom', () => {
+  const budget = new RenderBudget()
+  budget.sample(100)
+  for (let i = 0; i < 60; i++) budget.sample(1000 / 60)
+  assert.equal(budget.scale, 1)
+  for (let i = 0; i < 60; i++) budget.sample(33)
+  assert.equal(budget.scale, 0.64)
+  for (let i = 0; i < 100; i++) budget.sample(1000 / 60)
+  assert.equal(budget.scale, 0.64)
+  for (let i = 0; i < 300; i++) budget.sample(1000 / 60)
+  assert.equal(budget.scale, 1)
 })

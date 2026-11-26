@@ -4,13 +4,15 @@ import type { Calibration as Settings, CameraMode } from '../engine/HeadTracker'
 import { REST_EYE } from '../engine/OffAxisCamera'
 import type { Eye } from '../engine/OffAxisCamera'
 import { WindowEngine } from '../engine/WindowEngine'
-import { DIORAMA_INDICES, DIORAMAS } from '../scenes/scene'
+import { DIORAMA_INDICES, DIORAMAS, PARTICLE_INDEX } from '../scenes/scene'
 import type { DioramaIndex } from '../scenes/scene'
 import { Calibration } from './Calibration'
+import { CameraWelcome } from './CameraWelcome'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
 
-const sceneIcons = ['orbit', 'steps', 'prism', 'particles'] as const satisfies readonly IconName[]
+const sceneIcons = ['particles', 'steps', 'prism', 'orbit'] as const satisfies readonly IconName[]
+const welcomeKey = 'depth-window-camera-welcome'
 const statusText: Record<CameraMode, string> = {
   off: 'Cursor parallax', starting: 'Starting camera', searching: 'Looking for face',
   live: 'Cam tracking live', unavailable: 'Cursor parallax',
@@ -25,7 +27,12 @@ export function App() {
   const dragDepth = useRef(0)
   const fileGeneration = useRef(0)
   const calibrationButton = useRef<HTMLButtonElement>(null)
-  const [active, setActive] = useState<DioramaIndex>(0)
+  const cameraButton = useRef<HTMLButtonElement>(null)
+  const [welcome, setWelcome] = useState(() => {
+    try { return sessionStorage.getItem(welcomeKey) !== 'seen' }
+    catch { return true }
+  })
+  const [active, setActive] = useState<DioramaIndex>(PARTICLE_INDEX)
   const [mode, setMode] = useState<CameraMode>('off')
   const [settings, setSettings] = useState<Settings>({ ipd: 6.3, depthGain: 1 })
   const [boost, setBoost] = useState(false)
@@ -75,7 +82,7 @@ export function App() {
     if (!current) return
     current.select(index)
     setActive(index)
-    if (index !== 3) {
+    if (index !== PARTICLE_INDEX) {
       fileGeneration.current++
       setModel(undefined)
     }
@@ -98,7 +105,7 @@ export function App() {
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return
+      if (welcome || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return
       if (event.key === 'Escape') {
         if (calibration) closeCalibration()
         else if (hidden) setHidden(false)
@@ -116,13 +123,20 @@ export function App() {
     }
     window.addEventListener('keydown', keydown)
     return () => window.removeEventListener('keydown', keydown)
-  }, [calibration, closeCalibration, hide, hidden, recenter, select])
+  }, [calibration, closeCalibration, hide, hidden, recenter, select, welcome])
 
   const toggleCamera = () => {
     const tracker = engine.current?.tracker
     if (!tracker) return
     if (mode === 'off' || mode === 'unavailable') void tracker.start()
     else tracker.stop()
+  }
+
+  const dismissWelcome = () => {
+    try { sessionStorage.setItem(welcomeKey, 'seen') }
+    catch { /* The dialog still closes if storage is disabled. */ }
+    setWelcome(false)
+    requestAnimationFrame(() => cameraButton.current?.focus({ preventScroll: true }))
   }
 
   const toggleAudio = async () => {
@@ -188,7 +202,7 @@ export function App() {
       return
     }
     const generation = ++fileGeneration.current
-    select(3)
+    select(PARTICLE_INDEX)
     showNotice('Loading model…')
     try {
       if (await current.loadModel(file) && generation === fileGeneration.current) {
@@ -240,7 +254,7 @@ export function App() {
           <h1>DEPTH <span>//</span> WINDOW</h1>
         </div>
         <div className="top-controls">
-          <button type="button" className={mode === 'live' ? 'camera-button glass live' : 'camera-button glass'}
+          <button ref={cameraButton} type="button" className={mode === 'live' ? 'camera-button glass live' : 'camera-button glass'}
             onClick={toggleCamera} aria-pressed={cameraOn} aria-label={cameraOn ? 'Disable webcam tracking' : 'Enable webcam tracking'}
             title={cameraOn ? 'Disable webcam tracking' : 'Enable webcam tracking'}>
             <span className="status-dot" /><span className="mode-label">{statusText[mode]}</span><span className="mode-short">{mode === 'live' ? 'Live' : cameraOn ? 'Wait' : 'Cursor'}</span><Icon name="camera" size={15} />
@@ -263,7 +277,7 @@ export function App() {
         <p className="exhibit-index"><span className="exhibit-dash" />{exhibit.type}</p>
         <h2>{exhibit.title}</h2>
         <p className="exhibit-description">{model ?? exhibit.description}</p>
-        {active === 3 && <div className="model-actions">
+        {active === PARTICLE_INDEX && <div className="model-actions">
           <button type="button" className="button glass" onClick={() => fileInput.current?.click()}><Icon name="upload" size={14} /> Open GLB</button>
           {model && <button type="button" className="button glass" onClick={() => {
             fileGeneration.current++
@@ -303,6 +317,10 @@ export function App() {
         <p><kbd>1–4</kbd> Dioramas <kbd>R</kbd> Recenter <kbd>H</kbd> Hide</p>
       </footer>
     </div>
+    {welcome && !failed && <CameraWelcome camera={cameraButton} onDismiss={dismissWelcome} onStart={() => {
+      dismissWelcome()
+      toggleCamera()
+    }} />}
     <button type="button" className="restore-hud" hidden={!hidden}
       aria-label="Show HUD" title="Show HUD (H)" onClick={() => setHidden(false)}><Icon name="expand" /></button>
     <input ref={fileInput} type="file" accept=".glb,model/gltf-binary" hidden onChange={event => {

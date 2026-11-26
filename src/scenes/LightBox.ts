@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { box, metal } from './scene'
 import type { Diorama } from './scene'
 
@@ -6,6 +7,7 @@ const DEPTH = 9
 
 export function createLightBox(): Diorama {
   const room = new T.Group()
+  const guides = new Map<T.LineBasicMaterial, number[]>()
   const side = stone('#1f242c', 0.93, 0.07)
   const floor = stone('#252b34', 0.85, 0.15)
   const ceiling = stone('#171c24', 0.94, 0.08)
@@ -101,10 +103,17 @@ export function createLightBox(): Diorama {
   let previousTime = 0
 
   function line(material: T.LineBasicMaterial, positions: number[]) {
+    const points = guides.get(material)
+    if (points) points.push(...positions)
+    else guides.set(material, positions)
+  }
+
+  for (const [material, positions] of guides) {
     const geometry = new T.BufferGeometry()
     geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
     room.add(new T.LineSegments(geometry, material))
   }
+  batchRoomMeshes(room)
   return {
     group: room,
     update({ time, energy, lean }) {
@@ -112,6 +121,33 @@ export function createLightBox(): Diorama {
       previousTime = time
       scan.level.value = energy * 0.7 + lean * 0.3
     },
+  }
+}
+
+function batchRoomMeshes(room: T.Group) {
+  const batches = new Map<T.Material, T.Mesh<T.BoxGeometry, T.Material>[]>()
+  for (const object of room.children) {
+    if (!(object instanceof T.Mesh) || !(object.geometry instanceof T.BoxGeometry) || Array.isArray(object.material)) continue
+    const batch = batches.get(object.material)
+    if (batch) batch.push(object)
+    else batches.set(object.material, [object])
+  }
+  for (const [material, meshes] of batches) {
+    if (meshes.length < 2) continue
+    const pieces = meshes.map(mesh => {
+      mesh.updateMatrix()
+      return mesh.geometry.clone().applyMatrix4(mesh.matrix)
+    })
+    const geometry = mergeGeometries(pieces)
+    for (const piece of pieces) piece.dispose()
+    if (!geometry) continue
+    const combined = new T.Mesh(geometry, material)
+    combined.receiveShadow = meshes.some(mesh => mesh.receiveShadow)
+    room.add(combined)
+    for (const mesh of meshes) {
+      mesh.geometry.dispose()
+      mesh.removeFromParent()
+    }
   }
 }
 

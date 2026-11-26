@@ -72,7 +72,6 @@ export function createLightWell(): Diorama {
     update({ time, eye, lean, energy }) {
       uniforms.time.value = time
       uniforms.energy.value = energy
-      light.target.position.x = 0.45 + eye.x * 0.42
       shafts.forEach((beam, i) => {
         beam.rotation.z = 0.57 + eye.x * 0.21 + lean * (0.16 + i * 0.045)
         beam.rotation.x = -0.34 + eye.y * 0.17

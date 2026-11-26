@@ -115,6 +115,49 @@ button:focus-visible, input:focus-visible { outline: 1px solid #cfeeff; outline-
 .touch-hint { display: none; }
 .hints kbd { padding: 2px 4px; border: 1px solid #486174; border-radius: 3px; font: 9px var(--mono); color: #cedde9; }
 .hints kbd:not(:first-child) { margin-left: 4px; }
+.camera-welcome {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(320px, calc(100vw - 24px));
+  max-width: none;
+  overflow: visible;
+  border-radius: 10px;
+  padding: 19px;
+  color: #edf7fe;
+  background: #111d29;
+  border-color: #6085a1;
+  box-shadow: 0 15px 48px #02070dc4;
+}
+.camera-welcome::backdrop { background: rgb(4 9 15 / .56); }
+.camera-welcome > svg { color: var(--ice); }
+.camera-welcome h2 { margin: 9px 0 6px; font-size: 21px; font-weight: 630; letter-spacing: -.035em; }
+.camera-welcome p { margin: 0; color: #b8ccdb; font-size: 13px; line-height: 1.52; }
+.camera-welcome-arrow {
+  position: absolute;
+  left: var(--camera-arrow, 64%);
+  top: -17px;
+  width: 2px;
+  height: 12px;
+  background: #bfe8ff;
+  transform: translateX(-50%);
+}
+.camera-welcome-arrow::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: -3.5px;
+  width: 9px;
+  height: 9px;
+  border-top: 2px solid #bfe8ff;
+  border-left: 2px solid #bfe8ff;
+  transform: rotate(45deg);
+}
+.welcome-actions { display: flex; gap: 8px; align-items: center; margin-top: 15px; }
+.welcome-actions .button { min-height: 36px; font-size: 12px; padding-inline: 10px; }
+.welcome-actions .welcome-start { background: #bce1f8; color: #0d2638; border-color: #bce1f8; font-weight: 650; }
+.welcome-actions .welcome-start:hover { background: #e1f3ff; }
+.welcome-actions .welcome-skip { background: transparent; }
 .calibration {
   position: absolute;
   z-index: 3;

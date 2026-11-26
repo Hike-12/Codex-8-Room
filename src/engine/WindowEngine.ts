@@ -5,17 +5,18 @@ import { createLightBox } from '../scenes/LightBox'
 import { createLightWell } from '../scenes/LightWell'
 import { createParticleCore } from '../scenes/ParticleCore'
 import { createPrism } from '../scenes/Prism'
-import { disposeObject } from '../scenes/scene'
+import { disposeObject, PARTICLE_INDEX } from '../scenes/scene'
 import type { Diorama, DioramaIndex, Frame } from '../scenes/scene'
 import { HeadTracker } from './HeadTracker'
 import type { Calibration, CameraMode } from './HeadTracker'
 import { OffAxisCamera, REST_EYE } from './OffAxisCamera'
 import type { Eye } from './OffAxisCamera'
+import { RenderBudget } from './RenderBudget'
 import { Recorder } from './Recorder'
 import { SpatialAudio } from './SpatialAudio'
 
-const factories = [createAstrolabe, createLightWell, createPrism, createParticleCore] as const
-const lighting = ['#ffd0a3', '#e0b692', '#b4b8df', '#e8b39a'] as const
+const factories = [createParticleCore, createLightWell, createPrism, createAstrolabe] as const
+const lighting = ['#e8b39a', '#e0b692', '#b4b8df', '#ffd0a3'] as const
 
 type OrientationPermission = typeof DeviceOrientationEvent & {
   requestPermission?: () => Promise<'granted' | 'denied'>
@@ -31,6 +32,9 @@ export class WindowEngine {
   boost = false
 
   private readonly renderer: T.WebGLRenderer
+  private readonly budget = new RenderBudget()
+  private bounds = new DOMRect()
+  private maxPixelRatio = 1
   private readonly camera = new OffAxisCamera()
   private readonly scene = new T.Scene()
   private readonly cursor = new T.Vector2()
@@ -45,7 +49,7 @@ export class WindowEngine {
   private readonly stage = new T.Group()
   private readonly environment: T.WebGLRenderTarget
   private readonly resizeObserver: ResizeObserver
-  private readonly frame: Frame = { time: 0, eye: this.eye, cursor: this.cursor, boost: 1, energy: 0, lean: 0 }
+  private readonly frame: Frame = { time: 0, eye: this.eye, cursor: this.cursor, boost: 1, energy: 0, lean: 0, pixelRatio: 1 }
   private exhibit: Diorama | undefined
   private model: T.Group | undefined
   private index: DioramaIndex | undefined
@@ -73,6 +77,7 @@ export class WindowEngine {
     this.renderer.toneMapping = T.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.08
     this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.autoUpdate = false
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.renderer.transmissionResolutionScale = 0.65
 
@@ -97,7 +102,7 @@ export class WindowEngine {
       const orientation: OrientationPermission = DeviceOrientationEvent
       if (!orientation.requestPermission && matchMedia('(pointer: coarse)').matches) this.subscribeToOrientation()
     }
-    this.select(0)
+    this.select(PARTICLE_INDEX)
     this.resizeObserver = new ResizeObserver(this.resize)
     this.resizeObserver.observe(this.host)
     this.resize()
@@ -120,11 +125,12 @@ export class WindowEngine {
     this.exhibit = factories[index]()
     this.stage.add(this.exhibit.group)
     this.key.color.set(lighting[index])
+    this.renderer.shadowMap.needsUpdate = true
   }
 
   async loadModel(file: File) {
     if (!file.name.toLowerCase().endsWith('.glb')) throw new Error('Choose a .glb file.')
-    this.select(3)
+    this.select(PARTICLE_INDEX)
     const generation = ++this.generation
     const [{ loadGLB }, buffer] = await Promise.all([
       import('./loadGLB'),
@@ -213,13 +219,21 @@ export class WindowEngine {
   }
 
   private readonly resize = () => {
+    this.bounds = this.host.getBoundingClientRect()
     const width = this.host.clientWidth || 1
     const height = this.host.clientHeight || 1
     this.aspect = width / height
     this.room.group.scale.x = this.aspect
     this.stage.scale.setScalar(Math.min(1, Math.max(0.37, this.aspect * 1.12)))
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75, Math.sqrt(3_650_000 / (width * height))))
-    this.renderer.setSize(width, height)
+    this.maxPixelRatio = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(2_250_000 / (width * height)))
+    this.updateResolution()
+    this.renderer.setSize(width, height, false)
+    this.renderer.shadowMap.needsUpdate = true
+  }
+
+  private updateResolution() {
+    this.frame.pixelRatio = this.maxPixelRatio * this.budget.scale
+    this.renderer.setPixelRatio(this.frame.pixelRatio)
   }
 
   private readonly onTouchStart = (event: PointerEvent) => {
@@ -235,7 +249,7 @@ export class WindowEngine {
   }
 
   private readonly onPointer = (event: PointerEvent) => {
-    const bounds = this.host.getBoundingClientRect()
+    const bounds = this.bounds
     let { clientX, clientY } = event
     const touch = this.touches.get(event.pointerId)
     if (touch) {
@@ -275,11 +289,13 @@ export class WindowEngine {
   }
 
   private readonly render = (now: number) => {
-    const dt = this.lastFrame ? Math.min(0.15, (now - this.lastFrame) / 1000) : 1 / 60
+    const elapsed = this.lastFrame ? now - this.lastFrame : 1000 / 60
+    if (!this.recorder.recording && this.budget.sample(elapsed)) this.updateResolution()
+    const dt = Math.min(0.15, elapsed / 1000)
     this.lastFrame = now
     const reduced = this.motionPreferences.matches
     this.time += Math.min(dt, 0.05) * (reduced ? 0.18 : 1)
-    const response = 1 - Math.exp(-dt * 13)
+    const response = 1 - Math.exp(-dt * 20)
     this.cursor.lerp(this.pointer, response)
     const tracked = this.tracker.eye
     const x = tracked?.x ?? (this.pointer.x + this.tilt.x) * Math.min(0.9, this.aspect * 0.69)

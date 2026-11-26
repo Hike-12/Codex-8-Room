@@ -19,7 +19,7 @@ export function createParticleCore(): Diorama {
     eye: { value: new T.Vector3() },
     cursor: { value: new T.Vector2() },
     energy: { value: 0 },
-    density: { value: Math.min(window.devicePixelRatio, 1.75) },
+    density: { value: 1 },
   }
   const material = new T.ShaderMaterial({
     uniforms, transparent: true, blending: T.AdditiveBlending, depthWrite: false,
@@ -70,8 +70,9 @@ export function createParticleCore(): Diorama {
   group.add(pedestal)
   return {
     group,
-    update({ time, eye, cursor, boost, energy }) {
+    update({ time, eye, cursor, boost, energy, pixelRatio }) {
       uniforms.time.value = time
+      uniforms.density.value = pixelRatio
       uniforms.energy.value = energy
       uniforms.eye.value.set(eye.x, eye.y, eye.z)
       uniforms.cursor.value.set(cursor.x, cursor.y)

@@ -1,6 +1,10 @@
 export class Recorder {
   private session: { finish: (download: boolean) => void; draw: () => void } | undefined
 
+  get recording() {
+    return this.session !== undefined
+  }
+
   get available() {
     return typeof MediaRecorder !== 'undefined' && typeof HTMLCanvasElement.prototype.captureStream === 'function'
       && this.format() !== undefined
