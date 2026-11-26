@@ -1,6 +1,6 @@
 # Depth Window
 
-Day 08 of 30 Days, 30 Projects. A desktop monitor becomes the glass of a diorama. Move your head and look around objects through it. Use the pointer and scroll wheel to try it without camera permission.
+Your screen becomes the glass of a diorama. Look around the exhibits, then lean in to open the astrolabe and push its plasma core forward. Use the pointer and scroll wheel to try it without camera permission.
 
 ## Run
 
@@ -17,7 +17,7 @@ Import the repository in Vercel with the Vite preset. The build output is `dist`
 ## Controls
 
 - **Camera button** enables local face tracking. Start centered and press **R** to recalibrate. The sliders adjust interpupillary distance and depth gain.
-- **Pointer** looks around. **Scroll** simulates leaning in and out. **Enable tilt** in Calibration unlocks orientation on supported phones.
+- **Pointer** or **drag** looks around. **Scroll** or **pinch** simulates leaning in and out. **Enable tilt** in Calibration unlocks orientation on supported phones.
 - **1–4** changes exhibits. The depth button shifts foreground objects farther out of the glass.
 - Drop a self-contained **.glb** anywhere, or open one in the particle exhibit. Models are sized and centered locally. Draco and Meshopt geometry compression are supported. Embedded textures use native browser image formats.
 - **H** hides the HUD. The **5s** button downloads a silent WebM of the 3D canvas where WebM recording is supported.

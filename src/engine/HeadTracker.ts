@@ -56,6 +56,10 @@ export class HeadTracker {
     this.video.playsInline = true
   }
 
+  get restingDepth(): number | undefined {
+    return this.neutral && MathUtils.clamp(this.neutral.z, 1.45, 5.2)
+  }
+
   get eye(): Eye | undefined {
     return this.face
   }

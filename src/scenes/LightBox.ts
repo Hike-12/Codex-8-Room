@@ -1,19 +1,20 @@
 import * as T from 'three'
 import { box, metal } from './scene'
+import type { Diorama } from './scene'
 
 const DEPTH = 9
 
-export function createLightBox() {
+export function createLightBox(): Diorama {
   const room = new T.Group()
-  const side = stone('#252321', 0.93, 0.07)
-  const floor = stone('#2b2926', 0.85, 0.15)
-  const ceiling = stone('#201e1d', 0.94, 0.08)
-  const bevel = metal('#252323', 0.32, 0.7)
-  const black = stone('#161516', 0.96, 0.06)
-  const grid = new T.LineBasicMaterial({ color: '#aa8667', transparent: true, opacity: 0.24 })
-  const hairline = new T.LineBasicMaterial({ color: '#c49c7b', transparent: true, opacity: 0.36 })
-  const slit = new T.MeshBasicMaterial({ color: '#a98261', toneMapped: false })
-  const litSlit = new T.MeshBasicMaterial({ color: '#70523f', toneMapped: false })
+  const side = stone('#1f242c', 0.93, 0.07)
+  const floor = stone('#252b34', 0.85, 0.15)
+  const ceiling = stone('#171c24', 0.94, 0.08)
+  const bevel = metal('#222a35', 0.32, 0.7)
+  const black = stone('#11161d', 0.96, 0.06)
+  const grid = new T.LineBasicMaterial({ color: '#748499', transparent: true, opacity: 0.24 })
+  const hairline = new T.LineBasicMaterial({ color: '#a0b7c9', transparent: true, opacity: 0.36 })
+  const slit = new T.MeshBasicMaterial({ color: '#829db5', toneMapped: false })
+  const litSlit = new T.MeshBasicMaterial({ color: '#344c61', toneMapped: false })
 
   for (const sign of [-1, 1]) {
     const wall = box(room, side, [0.04, 2, DEPTH], [sign * 1.02, 0, -DEPTH / 2])
@@ -72,12 +73,46 @@ export function createLightBox() {
   contact.position.set(0, -0.994, -1.95)
   room.add(contact)
 
+  const scan = { phase: { value: 0 }, level: { value: 0 } }
+  const railMaterial = new T.ShaderMaterial({
+    uniforms: scan, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+    vertexShader: 'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `
+      uniform float phase, level;
+      varying vec2 vUv;
+      void main() {
+        float wave = fract(phase*.34 - vUv.y);
+        float tail = exp(-wave*18.) * (1.-smoothstep(.50,.75,wave));
+        float profile = 1.-smoothstep(.07,.5,abs(vUv.x-.5));
+        float taper = smoothstep(0.,.035,vUv.y)*(1.-smoothstep(.88,1.,vUv.y));
+        gl_FragColor = vec4(.33,.66,.88, profile*taper*(.07 + tail*(.28 + level*.63)));
+      }
+    `,
+  })
+  for (const side of [-1, 1]) {
+    for (const y of [-0.989, 0.989]) {
+      const rail = new T.Mesh(new T.PlaneGeometry(0.026, DEPTH - 0.38), railMaterial)
+      rail.position.set(side * 0.89, y, -DEPTH / 2)
+      rail.rotation.x = y < 0 ? -Math.PI / 2 : Math.PI / 2
+      if (y > 0) rail.scale.y = -1
+      room.add(rail)
+    }
+  }
+  let previousTime = 0
+
   function line(material: T.LineBasicMaterial, positions: number[]) {
     const geometry = new T.BufferGeometry()
     geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
     room.add(new T.LineSegments(geometry, material))
   }
-  return room
+  return {
+    group: room,
+    update({ time, energy, lean }) {
+      scan.phase.value += Math.min(0.05, time - previousTime) * (0.64 + energy * 1.8)
+      previousTime = time
+      scan.level.value = energy * 0.7 + lean * 0.3
+    },
+  }
 }
 
 function stone(color: string, roughness: number, metalness: number) {

@@ -18,12 +18,13 @@ export function createParticleCore(): Diorama {
     time: { value: 0 },
     eye: { value: new T.Vector3() },
     cursor: { value: new T.Vector2() },
+    energy: { value: 0 },
     density: { value: Math.min(window.devicePixelRatio, 1.75) },
   }
   const material = new T.ShaderMaterial({
     uniforms, transparent: true, blending: T.AdditiveBlending, depthWrite: false,
     vertexShader: `
-      uniform float time, density;
+      uniform float time, density, energy;
       uniform vec3 eye; uniform vec2 cursor;
       varying float vSeed, vHeat;
       vec3 curl(vec3 p, float t) {
@@ -42,10 +43,10 @@ export function createParticleCore(): Diorama {
         vec2 magnet = cursor*.34 + eye.xy*.22;
         vec2 direction = p.xy - magnet;
         float field = exp(-dot(direction,direction)*6.);
-        p.xy += vec2(-direction.y,direction.x)*field*.48;
+        p.xy += vec2(-direction.y,direction.x)*field*(.48 + energy*.56);
         p.z += field*(.11 + clamp(3.2-eye.z,-2.,2.)*.11);
         p.y += .065;
-        vHeat = field*.57 + vSeed*.49;
+        vHeat = field*.57 + vSeed*.49 + energy*.16;
         vec4 mv = modelViewMatrix * vec4(p, 1.);
         gl_PointSize = clamp((2.0 + vSeed*5.) / -mv.z, .65, 3.)*density;
         gl_Position = projectionMatrix * mv;
@@ -69,8 +70,9 @@ export function createParticleCore(): Diorama {
   group.add(pedestal)
   return {
     group,
-    update({ time, eye, cursor, boost }) {
+    update({ time, eye, cursor, boost, energy }) {
       uniforms.time.value = time
+      uniforms.energy.value = energy
       uniforms.eye.value.set(eye.x, eye.y, eye.z)
       uniforms.cursor.value.set(cursor.x, cursor.y)
       cloud.rotation.y = Math.sin(time * 0.18) * 0.5

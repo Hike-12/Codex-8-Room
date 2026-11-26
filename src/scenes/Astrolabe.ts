@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { createAstrolabeWake } from './AstrolabeWake'
 import { box, metal } from './scene'
 import type { Diorama } from './scene'
 
@@ -16,10 +17,14 @@ function ring(radius: number, width: number, texture: T.Material) {
 export function createAstrolabe(): Diorama {
   const group = new T.Group()
   const device = new T.Group()
-  group.add(device)
+  const wake = createAstrolabeWake()
+  group.add(device, wake.group)
+  const lag = new T.Vector2()
+  let phase = 0
+  let previousTime = 0
   const gold = metal('#d39b61', 0.77, 0.28)
   const bright = metal('#ffd095', 0.67, 0.24)
-  const dark = metal('#403731', 0.68, 0.34)
+  const dark = metal('#343a43', 0.74, 0.31)
   const inlay = new T.MeshBasicMaterial({ color: '#ffb76d', toneMapped: false })
   const outer = new T.Group()
   const middle = new T.Group()
@@ -54,8 +59,9 @@ export function createAstrolabe(): Diorama {
     }
   }
 
+  const plasma = { time: { value: 0 }, charge: { value: 0 } }
   const coreMaterial = new T.ShaderMaterial({
-    uniforms: { time: { value: 0 } },
+    uniforms: plasma,
     vertexShader: `
       varying vec3 vLocal;
       varying vec3 vNormal;
@@ -69,7 +75,7 @@ export function createAstrolabe(): Diorama {
       }
     `,
     fragmentShader: `
-      uniform float time;
+      uniform float time, charge;
       varying vec3 vLocal;
       varying vec3 vNormal;
       varying vec3 vEye;
@@ -81,7 +87,8 @@ export function createAstrolabe(): Diorama {
         float edge = pow(1. - abs(dot(normalize(vNormal), normalize(vEye))), 2.0);
         float cloud = .45 + .55 * sin(p.y*6. + p.z*8. - time*.9);
         vec3 color = mix(vec3(.17,.038,.016), vec3(.99,.40,.12), min(1., veins*.76+edge*.61+cloud*.21));
-        color += vec3(.94,.62,.31) * pow(veins, 3.) * .38;
+        color += vec3(.94,.62,.31) * pow(veins, 3.) * (.38 + charge*.85);
+        color = mix(color, vec3(.27,.64,.89) * (.54 + veins*.91), edge*charge*.8);
         gl_FragColor = vec4(color, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -131,15 +138,31 @@ export function createAstrolabe(): Diorama {
 
   return {
     group,
-    update({ time, boost }) {
-      device.position.set(0, 0.065, 0.09 * boost)
-      outer.rotation.set(0.16 + Math.sin(time * 0.23) * 0.17, -0.3 + Math.sin(time * 0.29) * 0.27, time * 0.09)
-      middle.rotation.set(0.86 + Math.sin(time * 0.28) * 0.24, 0.6 + time * 0.2, -0.38)
-      inner.position.z = 0.125 * boost
-      inner.rotation.set(-0.36 + time * 0.28, -0.56, time * 0.17)
-      coreRig.position.z = 0.235 * boost
-      core.rotation.y = time * 0.28
-      coreMaterial.uniforms.time!.value = time
+    update({ time, boost, eye, energy, lean }) {
+      const elapsed = Math.min(0.05, time - previousTime)
+      previousTime = time
+      lag.x = T.MathUtils.damp(lag.x, eye.x, 3.6, elapsed)
+      lag.y = T.MathUtils.damp(lag.y, eye.y, 3.6, elapsed)
+      phase += elapsed * (0.38 + energy * 1.8 + lean * 0.6)
+
+      device.position.set(lag.x * 0.045, 0.065 + lag.y * 0.025, (0.055 + lean * 0.085) * boost)
+      outer.rotation.set(0.17 + lag.y * 0.21, -0.32 + lag.x * 0.34, phase * 0.24)
+      middle.position.z = -0.05 + lean * 0.26
+      middle.rotation.set(0.9 - lean * 0.62 + lag.y * 0.3, 0.62 + Math.sin(phase * 0.74) * 0.42 + lag.x * 0.4, -0.38)
+      inner.position.z = (0.105 + lean * 0.19) * boost
+      inner.rotation.set(-0.43 - lag.y * 0.35, -0.42 + lag.x * 0.32 + lean * 0.55, phase * 0.61)
+      coreRig.position.z = (0.19 + lean * 0.27) * boost
+      coreRig.scale.setScalar(1 + lean * 0.18)
+      core.rotation.y = phase * 0.85
+      fill.intensity = 0.72 + lean * 1.04 + energy * 0.43
+
+      wake.group.position.set(device.position.x, device.position.y, lean * 0.11)
+      wake.uniforms.look.value.set(lag.x, lag.y)
+      wake.uniforms.phase.value = phase
+      wake.uniforms.energy.value = energy
+      wake.uniforms.lean.value = lean
+      plasma.time.value = phase * 2.3
+      plasma.charge.value = lean * 0.68 + energy * 0.32
       dustMaterial.uniforms.time!.value = time
     },
   }

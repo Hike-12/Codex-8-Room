@@ -42,29 +42,43 @@ export function createLightWell(): Diorama {
   light.shadow.normalBias = 0.014
   group.add(light, light.target)
 
+  const uniforms = { time: { value: 0 }, energy: { value: 0 } }
   const beamMaterial = new T.ShaderMaterial({
-    uniforms: { time: { value: 0 } },
+    uniforms,
     transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide,
     vertexShader: `
       varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
     `,
     fragmentShader: `
-      uniform float time; varying vec2 vUv;
+      uniform float time, energy; varying vec2 vUv;
       void main(){
         float edge=pow(max(0.,sin(vUv.x*3.14159)),1.8);
         float along=smoothstep(0.,.16,vUv.y)*(1.-smoothstep(.53,1.,vUv.y));
         float strata=.67+.22*sin(vUv.x*21.+time*.43)+.11*cos(vUv.y*42.-time*.37);
-        gl_FragColor=vec4(.89,.56,.32,edge*along*strata*.26);
+        gl_FragColor=vec4(.89,.56,.32,edge*along*strata*(.26+energy*.22));
       }
     `,
   })
+  const shafts: T.Mesh[] = []
   for (let i = 0; i < 3; i++) {
     const beam = new T.Mesh(new T.PlaneGeometry(0.28 + i * 0.14, 2.7), beamMaterial)
     beam.position.set(-0.38 + i * 0.12, 0.18, -1.6 - i * 1.52)
     beam.rotation.set(-0.34, 0.08, 0.57)
     group.add(beam)
+    shafts.push(beam)
   }
-  return { group, update: ({ time }) => { beamMaterial.uniforms.time!.value = time } }
+  return {
+    group,
+    update({ time, eye, lean, energy }) {
+      uniforms.time.value = time
+      uniforms.energy.value = energy
+      light.target.position.x = 0.45 + eye.x * 0.42
+      shafts.forEach((beam, i) => {
+        beam.rotation.z = 0.57 + eye.x * 0.21 + lean * (0.16 + i * 0.045)
+        beam.rotation.x = -0.34 + eye.y * 0.17
+      })
+    },
+  }
 }
 
 function makeGrain() {

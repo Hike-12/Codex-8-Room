@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { Eye } from '../engine/OffAxisCamera'
 
 export const DIORAMAS = [
-  { number: '01', title: 'Zero-G Astrolabe', label: 'Astrolabe', type: 'Orbital instrument', description: 'Gyroscopic rings around a suspended plasma core.' },
+  { number: '01', title: 'Zero-G Astrolabe', label: 'Astrolabe', type: 'Orbital instrument', description: 'Lean in to open the rings.' },
   { number: '02', title: 'Brutalist Light-Well', label: 'Light-well', type: 'Recessed architecture', description: 'A concrete shaft cut by a single beam of light.' },
   { number: '03', title: 'Spectral Prism Chamber', label: 'Prism', type: 'Optical study', description: 'Transmitted light through a suspended glass array.' },
   { number: '04', title: 'Kinetic Particle Core', label: 'Particles', type: 'Magnetic field', description: '25,000 particles. Drop a GLB to display your own model.' },
@@ -16,6 +16,8 @@ export interface Frame {
   eye: Readonly<Eye>
   cursor: Readonly<T.Vector2>
   boost: number
+  energy: number
+  lean: number
 }
 export interface Diorama {
   group: T.Group

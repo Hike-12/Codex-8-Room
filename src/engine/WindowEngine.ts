@@ -35,15 +35,17 @@ export class WindowEngine {
   private readonly scene = new T.Scene()
   private readonly cursor = new T.Vector2()
   private readonly pointer = new T.Vector2()
+  private readonly touches = new Map<number, T.Vector2>()
+  private pinchSpan: number | undefined
   private readonly tilt = new T.Vector2()
-  private readonly fill = new T.HemisphereLight('#e2c6ab', '#575076', 1.05)
+  private readonly fill = new T.HemisphereLight('#beccdf', '#465467', 1.13)
   private readonly key = new T.DirectionalLight('#ffe4c4', 2.6)
   private readonly motionPreferences = matchMedia('(prefers-reduced-motion: reduce)')
   private readonly room = createLightBox()
   private readonly stage = new T.Group()
   private readonly environment: T.WebGLRenderTarget
   private readonly resizeObserver: ResizeObserver
-  private readonly frame: Frame = { time: 0, eye: this.eye, cursor: this.cursor, boost: 1 }
+  private readonly frame: Frame = { time: 0, eye: this.eye, cursor: this.cursor, boost: 1, energy: 0, lean: 0 }
   private exhibit: Diorama | undefined
   private model: T.Group | undefined
   private index: DioramaIndex | undefined
@@ -67,7 +69,7 @@ export class WindowEngine {
     this.canvas.setAttribute('aria-label', 'Interactive head-tracked three-dimensional diorama')
     this.canvas.setAttribute('role', 'img')
     this.host.append(this.canvas)
-    this.renderer.setClearColor('#151414')
+    this.renderer.setClearColor('#0c1015')
     this.renderer.toneMapping = T.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.08
     this.renderer.shadowMap.enabled = true
@@ -81,15 +83,15 @@ export class WindowEngine {
     pmrem.dispose()
     this.scene.environment = this.environment.texture
     this.scene.environmentIntensity = 0.37
-    this.scene.fog = new T.FogExp2('#151414', 0.118)
+    this.scene.fog = new T.FogExp2('#0c1015', 0.108)
     this.key.position.set(-1.2, 1.8, 2.4)
-    const rim = new T.DirectionalLight('#f7a764', 1.8)
+    const rim = new T.DirectionalLight('#9fc9f0', 2.25)
     rim.position.set(1.3, -0.4, -2)
-    const well = new T.PointLight('#c1bbaf', 5.9, 16, 2)
+    const well = new T.PointLight('#7197b8', 6.4, 16, 2)
     well.position.set(-0.75, 0.72, -3.4)
-    const nearFill = new T.PointLight('#ccc3b6', 5.4, 10, 2)
+    const nearFill = new T.PointLight('#a7bbce', 4.1, 10, 2)
     nearFill.position.set(-1.3, 0.82, 0.92)
-    this.scene.add(this.fill, this.key, rim, well, nearFill, this.room, this.stage)
+    this.scene.add(this.fill, this.key, rim, well, nearFill, this.room.group, this.stage)
     this.tracker = new HeadTracker(this.calibration, onCamera)
     if (typeof DeviceOrientationEvent !== 'undefined') {
       const orientation: OrientationPermission = DeviceOrientationEvent
@@ -99,7 +101,10 @@ export class WindowEngine {
     this.resizeObserver = new ResizeObserver(this.resize)
     this.resizeObserver.observe(this.host)
     this.resize()
+    this.host.addEventListener('pointerdown', this.onTouchStart)
     this.host.addEventListener('pointermove', this.onPointer)
+    this.host.addEventListener('pointerup', this.onTouchEnd)
+    this.host.addEventListener('pointercancel', this.onTouchEnd)
     this.host.addEventListener('pointerleave', this.onLeave)
     this.host.addEventListener('wheel', this.onWheel, { passive: true })
     this.frameId = requestAnimationFrame(this.render)
@@ -163,6 +168,7 @@ export class WindowEngine {
     this.tilt.set(0, 0)
     this.orientationOrigin = undefined
     this.wheelDepth = REST_EYE.z
+    this.pinchSpan = undefined
     this.tracker.recenter()
   }
 
@@ -189,7 +195,10 @@ export class WindowEngine {
     this.generation++
     cancelAnimationFrame(this.frameId)
     this.resizeObserver.disconnect()
+    this.host.removeEventListener('pointerdown', this.onTouchStart)
     this.host.removeEventListener('pointermove', this.onPointer)
+    this.host.removeEventListener('pointerup', this.onTouchEnd)
+    this.host.removeEventListener('pointercancel', this.onTouchEnd)
     this.host.removeEventListener('pointerleave', this.onLeave)
     this.host.removeEventListener('wheel', this.onWheel)
     window.removeEventListener('deviceorientation', this.onOrientation)
@@ -207,18 +216,50 @@ export class WindowEngine {
     const width = this.host.clientWidth || 1
     const height = this.host.clientHeight || 1
     this.aspect = width / height
-    this.room.scale.x = this.aspect
+    this.room.group.scale.x = this.aspect
     this.stage.scale.setScalar(Math.min(1, Math.max(0.37, this.aspect * 1.12)))
     this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75, Math.sqrt(3_650_000 / (width * height))))
     this.renderer.setSize(width, height)
   }
 
-  private readonly onPointer = (event: PointerEvent) => {
-    const bounds = this.host.getBoundingClientRect()
-    this.pointer.set((event.clientX - bounds.left) / bounds.width * 2 - 1, 1 - (event.clientY - bounds.top) / bounds.height * 2)
+  private readonly onTouchStart = (event: PointerEvent) => {
+    if (event.pointerType !== 'touch') return
+    this.touches.set(event.pointerId, new T.Vector2(event.clientX, event.clientY))
+    this.onPointer(event)
   }
 
-  private readonly onLeave = () => this.pointer.set(0, 0)
+  private readonly onTouchEnd = (event: PointerEvent) => {
+    if (!this.touches.delete(event.pointerId)) return
+    this.pinchSpan = undefined
+    if (!this.touches.size) this.pointer.set(0, 0)
+  }
+
+  private readonly onPointer = (event: PointerEvent) => {
+    const bounds = this.host.getBoundingClientRect()
+    let { clientX, clientY } = event
+    const touch = this.touches.get(event.pointerId)
+    if (touch) {
+      touch.set(clientX, clientY)
+      if (this.touches.size > 1) {
+        const points = this.touches.values()
+        const first = points.next().value
+        const second = points.next().value
+        if (first && second) {
+          const span = first.distanceTo(second)
+          const change = span - (this.pinchSpan ?? span)
+          this.wheelDepth = T.MathUtils.clamp(this.wheelDepth - change / Math.min(bounds.width, bounds.height) * 3.4, 1.55, 5.2)
+          this.pinchSpan = span
+          clientX = (first.x + second.x) / 2
+          clientY = (first.y + second.y) / 2
+        }
+      }
+    }
+    this.pointer.set((clientX - bounds.left) / bounds.width * 2 - 1, 1 - (clientY - bounds.top) / bounds.height * 2)
+  }
+
+  private readonly onLeave = () => {
+    if (!this.touches.size) this.pointer.set(0, 0)
+  }
 
   private readonly onWheel = (event: WheelEvent) => {
     this.wheelDepth = T.MathUtils.clamp(this.wheelDepth + Math.sign(event.deltaY) * 0.17, 1.55, 5.2)
@@ -234,10 +275,10 @@ export class WindowEngine {
   }
 
   private readonly render = (now: number) => {
-    const dt = this.lastFrame ? Math.min(0.05, (now - this.lastFrame) / 1000) : 1 / 60
+    const dt = this.lastFrame ? Math.min(0.15, (now - this.lastFrame) / 1000) : 1 / 60
     this.lastFrame = now
     const reduced = this.motionPreferences.matches
-    this.time += dt * (reduced ? 0.18 : 1)
+    this.time += Math.min(dt, 0.05) * (reduced ? 0.18 : 1)
     const response = 1 - Math.exp(-dt * 13)
     this.cursor.lerp(this.pointer, response)
     const tracked = this.tracker.eye
@@ -245,12 +286,22 @@ export class WindowEngine {
     const y = tracked?.y ?? (this.pointer.y + this.tilt.y) * 0.59
     const z = tracked?.z ?? this.wheelDepth
     const eyeResponse = tracked ? 1 - Math.exp(-dt * 28) : response
-    this.eye.x += (T.MathUtils.clamp(x, -1.4, 1.4) - this.eye.x) * eyeResponse
-    this.eye.y += (T.MathUtils.clamp(y, -0.92, 0.92) - this.eye.y) * eyeResponse
-    this.eye.z += (z - this.eye.z) * eyeResponse
+    const dx = (T.MathUtils.clamp(x, -1.4, 1.4) - this.eye.x) * eyeResponse
+    const dy = (T.MathUtils.clamp(y, -0.92, 0.92) - this.eye.y) * eyeResponse
+    const dz = (z - this.eye.z) * eyeResponse
+    this.eye.x += dx
+    this.eye.y += dy
+    this.eye.z += dz
     this.camera.projectFrom(this.eye, this.aspect)
 
+    const speed = Math.hypot(dx, dy, dz * 0.45) / Math.max(dt, 0.008)
+    const rest = tracked ? this.tracker.restingDepth ?? REST_EYE.z : REST_EYE.z
+    const lean = T.MathUtils.smoothstep(rest - this.eye.z, 0.06, 0.7)
+    const energy = T.MathUtils.smoothstep(speed, 0.09, 3.3)
+    this.frame.energy = T.MathUtils.damp(this.frame.energy, reduced ? 0 : energy, energy > this.frame.energy ? 10 : 3, dt)
+    this.frame.lean = T.MathUtils.damp(this.frame.lean, lean * (reduced ? 0.17 : 1), 7, dt)
     this.frame.time = this.time
+    this.room.update(this.frame)
     this.frame.boost += ((this.boost ? 1.6 : 1) - this.frame.boost) * response
     if (this.exhibit) {
       this.exhibit.group.visible = !this.model

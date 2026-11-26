@@ -63,10 +63,12 @@ export function createPrism(): Diorama {
   }
   return {
     group,
-    update({ time, boost }) {
+    update({ time, boost, eye, energy, lean }) {
       rack.position.z = (boost - 1) * 0.18
+      violet.intensity = 5.1 + energy * 2.4
+      glass.dispersion = 0.10 + lean * 0.22
       prisms.forEach((prism, i) => {
-        prism.rotation.set(Math.sin(time * 0.38 + i) * 0.17, time * 0.33 + i * 0.65, 0.11 - i * 0.14)
+        prism.rotation.set(Math.sin(time * 0.38 + i) * 0.17 + eye.y * 0.23, time * 0.33 + i * 0.65 + eye.x * 0.4, (i - 1) * (0.14 + lean * 0.19))
       })
     },
   }
